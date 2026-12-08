@@ -1091,8 +1091,8 @@ class _MonitorMenu extends StatelessWidget {
     required this.setRemoteState,
   }) : super(key: key);
 
-  bool get showMonitorsToolbar =>
-      bind.mainGetUserDefaultOption(key: kKeyShowMonitorsToolbar) == 'Y';
+  // Innovate (Dec 8 2026): the monitors always sit in the toolbar itself, one click to switch; no second drop-down list of monitors.
+  bool get showMonitorsToolbar => true;
 
   bool get supportIndividualWindows =>
       !isWeb && ffi.ffiModel.pi.isSupportMultiDisplay;
