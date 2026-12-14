@@ -180,9 +180,107 @@ jobs:
           name: REMOTE-android-${{ matrix.job.arch }}
           path: out/*.apk
 
-      - name: Publish APK to the Android release
+      # Dec 13 2026: the per-phone-type APKs stay in the run's artifacts only; the release carries the one combined APK (below)
+      - name: Upload native libraries for the combined APK
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jnilibs-${{ matrix.job.abi }}
+          path: ./flutter/android/app/src/main/jniLibs/${{ matrix.job.abi }}/*.so
+
+  # Dec 13 2026 (Taqui): ONE APK for every phone - 64-bit (arm64) and 32-bit (armv7) inside, the phone picks its own.
+  # Installing the 32-bit APK on a 64-bit phone made Android warn "This app isn't compatible with the latest version of Android".
+  build-android-universal:
+    needs: [build-android]
+    name: REMOTE android combined
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Java
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jdk-headless
+
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          submodules: recursive
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.ANDROID_FLUTTER_VERSION }}
+
+      - name: Patch flutter
+        run: |
+          cd $(dirname $(dirname $(which flutter)))
+          git apply ${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./
+
+      - name: Restore arm64 libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jnilibs-arm64-v8a
+          path: ./flutter/android/app/src/main/jniLibs/arm64-v8a
+
+      - name: Restore armv7 libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jnilibs-armeabi-v7a
+          path: ./flutter/android/app/src/main/jniLibs/armeabi-v7a
+
+      - name: Build combined APK
+        shell: bash
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+        run: |
+          export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
+          ls -l flutter/android/app/src/main/jniLibs/*/
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          pushd flutter
+          flutter build apk --release --target-platform android-arm64,android-arm
+          popd
+          mkdir -p out
+          cp flutter/build/app/outputs/flutter-apk/app-release.apk out/unsigned.apk
+
+      - name: Sign APK
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.ANDROID_SIGNING_KEY }}
+          KS_ALIAS: ${{ secrets.ANDROID_ALIAS }}
+          KS_PASS: ${{ secrets.ANDROID_KEY_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          BT=/usr/local/lib/android/sdk/build-tools/$(ls /usr/local/lib/android/sdk/build-tools/ | sort -V | tail -n 1)
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/remote.p12"
+            "$BT/zipalign" -f -p 4 out/unsigned.apk out/aligned.apk
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/remote.p12" --ks-type PKCS12 --ks-key-alias "$KS_ALIAS" \
+                --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out out/REMOTE-android.apk out/aligned.apk
+            rm -f "$RUNNER_TEMP/remote.p12"
+          else
+            echo "::warning::No REMOTE signing secrets: the APK is only debug-signed (test use)."
+            cp out/unsigned.apk out/REMOTE-android-TEST.apk
+          fi
+          rm -f out/unsigned.apk out/aligned.apk
+          "$BT/apksigner" verify --print-certs out/REMOTE-android*.apk | head -5
+          sha256sum out/*.apk
+
+      - name: Upload combined APK artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: REMOTE-android
+          path: out/*.apk
+
+      - name: Publish combined APK to the Android release
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
           tag_name: ${{ env.TAG_NAME }}
+          body: "REMOTE for Android. Install REMOTE-android.apk (works on every phone, 64-bit and 32-bit). The other files here are older test builds."
           files: out/*.apk
