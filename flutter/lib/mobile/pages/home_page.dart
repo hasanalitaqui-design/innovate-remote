@@ -8,6 +8,7 @@ import '../../common/widgets/chat_page.dart';
 import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
 import 'connection_page.dart';
+import 'innovate_activate_page.dart';
 
 abstract class PageShape extends Widget {
   final String title = "";
@@ -39,10 +40,20 @@ class HomePageState extends State<HomePage> {
     });
   }
 
+  // REMOTE (Dec 13 2026): null = still reading, false = this phone has no licence yet (show the install-code page)
+  bool? _activated;
+
   @override
   void initState() {
     super.initState();
     initPages();
+    if (isAndroid) {
+      innovateIsActivated().then((v) {
+        if (mounted) setState(() => _activated = v);
+      });
+    } else {
+      _activated = true;
+    }
   }
 
   void initPages() {
@@ -52,15 +63,20 @@ class HomePageState extends State<HomePage> {
         appBarActions: [],
       ));
     }
-    if (isAndroid && !bind.isOutgoingOnly()) {
-      _chatPageTabIndex = _pages.length;
-      _pages.addAll([ChatPage(type: ChatPageType.mobileMain), ServerPage()]);
-    }
+    // REMOTE on Android controls PCs only (Taqui, Dec 13 2026): no screen sharing from the phone, so the upstream
+    // Chat + Share screen tabs (ChatPage, ServerPage) are not added.
     _pages.add(SettingsPage());
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_activated == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_activated == false) {
+      return InnovateActivatePage(
+          onDone: () => setState(() => _activated = true));
+    }
     return WillPopScope(
         onWillPop: () async {
           if (_selectedIndex != 0) {

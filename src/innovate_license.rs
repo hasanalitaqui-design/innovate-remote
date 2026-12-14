@@ -66,7 +66,8 @@ fn within_grace() -> bool {
 
 // Only called from the checker thread (never from async code): the GUI process asks the service over IPC.
 fn firm_id() -> String {
-    if crate::is_server() {
+    // Android (Dec 13 2026): one process, no IPC service - the option is read straight from the config (the activation page writes it there)
+    if crate::is_server() || cfg!(target_os = "android") {
         Config::get_option("innovate-firm-id").trim().to_owned()
     } else {
         crate::ipc::get_options()
@@ -79,7 +80,7 @@ fn firm_id() -> String {
 }
 
 fn my_id() -> String {
-    if crate::is_server() {
+    if crate::is_server() || cfg!(target_os = "android") {
         Config::get_id()
     } else {
         crate::ipc::get_id()
@@ -145,7 +146,16 @@ fn ensure_started() {
         ALLOWED.store(within_grace(), Ordering::SeqCst);
         std::thread::spawn(|| loop {
             let reached = check_once();
-            std::thread::sleep(if reached { CHECK_EVERY } else { RETRY_EVERY });
+            // Android (Dec 13 2026): until the phone is activated, look again every 5 s, so the first connection right after
+            // typing the install code is not refused for 2 minutes
+            let wait = if reached {
+                CHECK_EVERY
+            } else if cfg!(target_os = "android") && firm_id().is_empty() {
+                Duration::from_secs(5)
+            } else {
+                RETRY_EVERY
+            };
+            std::thread::sleep(wait);
         });
     });
 }
@@ -264,4 +274,4 @@ pub fn start() {
 }
 
 /// The message shown when a connection is refused for licence reasons.
-pub const REFUSED: &str = "REMOTE licence is not active on this PC. Please contact Innovate.";
+pub const REFUSED: &str = "REMOTE licence is not active on this device. Please contact Innovate.";
