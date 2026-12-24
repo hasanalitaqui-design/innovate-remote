@@ -172,12 +172,20 @@ jobs:
       # windows-x64-release.zip is built for the 3.24-era x64 engine (matches FLUTTER_VERSION).
       - name: Replace engine with rustdesk custom flutter engine
         if: ${{ matrix.job.arch == 'x86_64' }}
+        # Dec 23 2026 (build 44): the hard-coded C:/hostedtoolcache path failed twice on the runner; use the Flutter root the install step reports
+        # (same as the arm64 step above), fall back to where flutter.bat is, and print what is there so a future failure is readable in the annotations.
         run: |
           flutter doctor -v
           flutter precache --windows
+          $flutterRoot = "${{ steps.flutter.outputs['CACHE-PATH'] }}"
+          if (-not $flutterRoot -or -not (Test-Path "$flutterRoot\bin")) { $flutterRoot = Split-Path (Split-Path (Get-Command flutter).Source -Parent) -Parent }
+          $engineDir = "$flutterRoot\bin\cache\artifacts\engine\windows-x64-release"
+          Write-Host "Flutter root: $flutterRoot"
+          if (-not (Test-Path $engineDir)) { Write-Host "::error::engine folder missing: $engineDir"; Get-ChildItem "$flutterRoot\bin\cache\artifacts\engine" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name | Write-Host; exit 1 }
           Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
           Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
-          mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+          Move-Item -Force windows-x64-release/* $engineDir/
+          Write-Host "custom engine copied to $engineDir"
 
       - name: Patch flutter
         # x64 stays on Flutter 3.24.5, which needs the dropdown filter patch.
