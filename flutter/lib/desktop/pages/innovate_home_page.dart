@@ -735,7 +735,11 @@ class _PeerTileState extends State<_PeerTile> {
                 icon: Icon(Icons.more_vert_rounded,
                     size: 18, color: _hover ? _muted : _hint),
                 onSelected: (v) {
-                  if (v == 'files') {
+                  if (v == 'copy') {
+                    // Dec 23 2026 (Taqui): copy this PC's ID straight from the Recent list
+                    Clipboard.setData(ClipboardData(text: p.id));
+                    showToast('ID copied: ${_fmtId(p.id)}');
+                  } else if (v == 'files') {
                     widget.onFiles();
                   } else if (v == 'rename') {
                     widget.onRename();
@@ -744,6 +748,7 @@ class _PeerTileState extends State<_PeerTile> {
                   }
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(value: 'copy', child: Text('Copy ID')),
                   PopupMenuItem(value: 'files', child: Text('Transfer files')),
                   PopupMenuItem(value: 'rename', child: Text('Rename')),
                   PopupMenuItem(value: 'remove', child: Text('Remove from list')),
